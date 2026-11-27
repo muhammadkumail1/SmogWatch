@@ -1,0 +1,211 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx,amsmath,booktabs,cite,url,amsfonts}
+\graphicspath{{../figures/}}
+\begin{document}
+\title{Lahore SmogWatch: Machine Learning-Based Next-Day NO$_2$ Forecasting Using Sentinel-5P and Google Earth Engine}
+\author{\IEEEauthorblockN{Muhammad Kumail (23K-0611)}\IEEEauthorblockA{BS Computer Science (BSCS-7B), National University of Computer and Emerging Sciences (FAST-NUCES), Pakistan} \and \IEEEauthorblockN{Muhammad Fasih (23K-0017)}\IEEEauthorblockA{BS Computer Science (BSCS-7B), National University of Computer and Emerging Sciences (FAST-NUCES), Pakistan}}
+\maketitle
+\begin{abstract}Lahore, Pakistan, is regularly ranked among the most polluted cities in the world, yet its ground-based air-quality network is sparse. We present SmogWatch, an end-to-end and fully reproducible pipeline that uses Google Earth Engine (GEE) to fuse Sentinel-5P TROPOMI tropospheric NO$_2$, ERA5-Land daily meteorology, NASA FIRMS active-fire detections and FAO GAUL district boundaries for eight districts of Lahore and the surrounding Punjab from 2019 to 2025 (20,456 district-days). We frame two tasks: next-day NO$_2$ regression and early warning of high-NO$_2$ days (above the 75th percentile, 62.6 $\mu$mol/m$^2$). We engineer three groups of domain features: an upwind fire index that weights fires in eight compass sectors by their alignment with the wind, air-stagnation indicators, and a spatial lag of neighbouring districts. Six machine-learning models (Ridge, SVR, Random Forest, XGBoost, LightGBM and MLP) and two baselines are tuned with time-series cross-validation and evaluated on the unseen 2025 year. XGBoost achieves the lowest error (RMSE 13.27 $\mu$mol/m$^2$, R$^2$ 0.73), a 15.5\% skill gain over persistence that is statistically significant under the Diebold--Mariano test, while MLP detects high-NO$_2$ days with F1 = 0.70 and recall = 0.71. Ablation and SHAP analyses show that recent NO$_2$ history and rain/wind conditions dominate next-day predictability; stagnation features reduce smog-season error, the spatial lag improves high-day recall, while distant fire activity adds little for short-lived NO$_2$. A district-level early-warning map demonstrates operational use.\end{abstract}
+\begin{IEEEkeywords}Air quality forecasting, NO$_2$, Sentinel-5P TROPOMI, Google Earth Engine, ERA5-Land, crop-residue burning, machine learning, remote sensing, Lahore smog\end{IEEEkeywords}
+\section{Introduction}
+Every winter, a dense smog settles over Lahore and the surrounding districts of Punjab. Schools are closed, flights are delayed and hospitals report surges in respiratory illness. Nitrogen dioxide (NO$_2$), emitted mainly by road traffic, brick kilns, industry and power generation, is both a harmful pollutant itself and a precursor of ozone and secondary particulate matter \cite{ref1}. The World Health Organization lowered its annual NO$_2$ guideline to 10 $\mu$g/m$^3$ in 2021 \cite{ref1}, a level far below what Lahore experiences.
+
+Ground monitoring in Punjab is limited to a handful of stations, many with long data gaps. Satellites offer an alternative: the TROPOMI instrument on Sentinel-5P measures the tropospheric NO$_2$ column daily at about 5.5 $\times$ 3.5 km resolution \cite{ref2}, and Google Earth Engine (GEE) \cite{ref3} makes these data, together with reanalysis meteorology and fire detections, available for analysis without downloading terabytes of files.
+
+Forecasting NO$_2$ one day ahead is useful because it gives authorities time to act: restricting traffic, pausing brick kilns or issuing health advisories. The task is difficult, however, because NO$_2$ depends on emissions, on weather that traps or disperses pollution, and on episodic crop-residue burning across the Indo-Pakistani Punjab in October--November \cite{ref4}.
+
+\textbf{Research problem.} Can freely available satellite and reanalysis data, combined in GEE and modelled with machine learning, forecast next-day district-level NO$_2$ and warn of high-pollution days over Lahore better than simple baselines? Which physical drivers matter most?
+
+\textbf{Objectives and contributions.}
+
+\begin{itemize}\item An automated GEE pipeline fusing four datasets for 8 districts, 2019--2025 (fully reproducible, open code).\item Three novel feature groups: an \textbf{upwind fire index}, \textbf{air-stagnation indicators} and a \textbf{spatial lag} of neighbouring districts.\item A leakage-free comparison of six ML models and two baselines using time-series cross-validation, skill scores, Diebold--Mariano significance tests, an ablation study and SHAP explanations.\item A prototype district-level early-warning dashboard, demonstrating real-world use.\end{itemize}
+\section{Related Work}
+Satellite NO$_2$ has been used to monitor emissions and their changes, most famously the sharp NO$_2$ decline in China after the COVID-19 lockdown \cite{ref5}. Machine learning has been applied to estimate surface NO$_2$ from TROPOMI columns and meteorology, e.g. with random forests and gradient boosting over Germany \cite{ref6}. Tree ensembles such as Random Forest \cite{ref7}, XGBoost \cite{ref8} and LightGBM \cite{ref9} are strong on tabular environmental data, and SHAP \cite{ref10} has become the standard way to interpret them. For South Asia, studies have documented the large contribution of agricultural fires to regional pollution \cite{ref4}, but few works forecast NO$_2$ for Lahore and fewer still encode \textit{where} fires are relative to the wind. Most prior work also evaluates models with random train/test splits, which leaks future information in time-series problems. Our work addresses these gaps.
+
+\section{Study Area and Data}
+The study area covers eight districts of Punjab, Pakistan (Fig. 1): Lahore, Kasur, Sheikhupura, Gujranwala, Sialkot, Narowal, Faisalabad and Okara, with a combined population of more than 30 million. All data were accessed through the GEE Python API \cite{ref3} for 1 January 2019 to 31 December 2025 (2,557 days $\times$ 8 districts = 20,456 district-days). Table I summarises the sources.
+
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_study_area.png}\caption{Study area: eight districts coloured by 2019--2025 mean tropospheric NO$_2$, and the eight 45$^\circ$ compass sectors (radius 300 km around Lahore) used to compute the upwind fire index.}\end{figure}
+\begin{table}[!t]\caption{Datasets accessed through Google Earth Engine}\centering\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{lccc}\toprule Dataset & GEE collection & Resolution & Variables used \\ \midrule Sentinel-5P TROPOMI \cite{ref2} & COPERNICUS/S5P/ OFFL/L3\_NO2 & ~1.1 km, daily & Tropospheric NO$_2$ column (target) \\
+ERA5-Land \cite{ref11} & ECMWF/ERA5\_LAND/ DAILY\_AGGR & ~11 km, daily & T (mean/min/max), dew point, u/v wind, pressure, rain, solar radiation \\
+NASA FIRMS \cite{ref12} & FIRMS & 1 km, daily & Active-fire pixels (district, 8 sectors) \\
+FAO GAUL \cite{ref13} & FAO/GAUL/2015/ level2 & Vector & District boundaries \\ \bottomrule\end{tabular}\end{table}
+For every day and district, a stacked multi-band image (31 days $\times$ 10 variables per month) was reduced with \textit{reduceRegions} to the district mean and valid-pixel count. Stacking days as bands reduced the number of GEE requests from about 5,000 to 84 and avoided the platform's concurrency limit. Fire pixels were counted inside each district and inside eight 45$^\circ$ sectors within 300 km of Lahore, which reach Indian Punjab, Haryana and the rice-wheat belt of Pakistani Punjab.
+
+\section{Methodology}
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_pipeline.png}\caption{SmogWatch pipeline: GEE extraction, preprocessing and feature engineering, time-based model development, evaluation and the early-warning application.}\end{figure}
+\subsection{Preprocessing and missing values}
+NO$_2$ was converted from mol/m$^2$ to $\mu$mol/m$^2$. Clouds and winter fog leave gaps, so a district-day was accepted only if at least 25\% of its pixels held valid retrievals; this kept 81.4\% of district-days. For \textit{input features}, gaps of at most two days were linearly interpolated (14.4\%) and longer gaps were filled with a district day-of-year climatology computed from training years only (4.1\%), with a binary flag marking filled values. The \textit{target} was never filled: rows whose next-day observation was missing were dropped. ERA5-Land units were converted (K$\rightarrow$$^\circ$C, Pa$\rightarrow$hPa, m$\rightarrow$mm, J$\rightarrow$MJ). Inputs to distance- and gradient-based models (Ridge, SVR, MLP, logistic regression) were standardised with a StandardScaler fitted inside each training fold.
+
+\subsection{Feature engineering}
+All features use only information available on day \textit{t} to forecast day \textit{t}+1. Besides NO$_2$ lags (1, 2, 3, 7 days), 3- and 7-day rolling statistics, the climatological anomaly and standard meteorology (wind speed and direction from u/v components, relative humidity by the Magnus formula, diurnal temperature range), we propose three groups of domain features:
+
+\textbf{Upwind fire index (UFI).} Smoke only reaches Lahore if fires lie upwind. For wind blowing from direction $\theta$ and fire count F$_{\text{s}}$ in a sector centred at bearing $\beta$$_{\text{s}}$:
+
+\begin{equation}\mathrm{UFI}=\sum_{s=1}^{8} F_s \max\left(0,\cos(\theta-\beta_s)\right)\end{equation}
+so a sector exactly upwind receives weight 1 and sectors 90$^\circ$ or more away receive 0. We also use log(1+UFI) and its 3-day sum.
+
+\textbf{Air-stagnation features.} Following the classic air-stagnation definition \cite{ref14}, a day is stagnant when 10 m wind $<$ 3.2 m/s and precipitation $<$ 1 mm. We add a continuous stagnation index SI = dry/(wind speed + 0.5), the run length of consecutive stagnant days and the number of days since rain.
+
+\textbf{Spatial lag.} The mean NO$_2$ of the other seven districts on day \textit{t}, capturing regional pollution transport and shared synoptic conditions.
+
+Calendar features (cyclical day-of-year, weekend, smog season Oct--Jan, COVID-19 lockdown flag) and one-hot district indicators complete the set of 44 inputs.
+
+\subsection{Targets and data split}
+The regression target is the observed NO$_2$ on day \textit{t}+1. The classification target is 1 if that value exceeds the 75th percentile of the training targets (62.6 $\mu$mol/m$^2$). Data were split by time, never randomly: training 2019--2023 (12,018 rows), validation 2024 (2,334) and test 2025 (2,307).
+
+\subsection{Models and hyperparameter tuning}
+We compare two baselines, \textit{persistence} (tomorrow = today) and \textit{climatology}, with six ML models from four families: Ridge/Logistic regression (linear), SVR/SVC with an RBF kernel (kernel), Random Forest \cite{ref7} (bagging), XGBoost \cite{ref8} and LightGBM \cite{ref9} (boosting), and a multi-layer perceptron (neural network), implemented with scikit-learn \cite{ref15}. Hyperparameters were tuned with RandomizedSearchCV (8--30 candidates per model) using 4-fold \textit{TimeSeriesSplit} on 2019--2023, so each fold validates on data later than its training data. The tuned model was scored on 2024, refitted on 2019--2024 and evaluated \textbf{once} on 2025.
+
+\subsection{Evaluation metrics}
+For regression we report RMSE, MAE, R$^2$, MAPE and the skill score relative to persistence, SS = 1 $-$ RMSE$_{\text{model}}$/RMSE$_{\text{persistence}}$. For classification we report accuracy, precision, recall, F1 and ROC-AUC. Recall is emphasised because a missed smog day is costlier than a false alarm. Differences between models were tested with the Diebold--Mariano test \cite{ref16} with the Harvey--Leybourne--Newbold small-sample correction \cite{ref17} on daily mean squared errors.
+
+\section{Exploratory Data Analysis}
+Table II lists summary statistics of the main variables. NO$_2$ is right-skewed (skewness 2.85). Lahore has by far the highest mean NO$_2$ (88.3 $\mu$mol/m$^2$), 2.3 times that of Narowal (37.9). The satellite maps (Fig. 3) show a persistent hotspot over Lahore--Sheikhupura and a second one over Faisalabad, both intensifying in the smog season.
+
+\begin{table}[!t]\caption{Summary statistics (2019--2025, all districts)}\centering\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{lccccc}\toprule Variable & Mean & Std & Min & Median & Max \\ \midrule NO$_2$ ($\mu$mol/m$^2$) & 52.4 & 28.0 & 1.7 & 46.2 & 415.3 \\
+Temperature ($^\circ$C) & 23.8 & 7.7 & 6.3 & 25.6 & 38.2 \\
+Rel. humidity (\%) & 60.5 & 17.3 & 13.5 & 63.0 & 97.5 \\
+Wind speed (m/s) & 1.5 & 0.8 & 0.0 & 1.4 & 5.9 \\
+Precipitation (mm/day) & 2.0 & 6.3 & 0.0 & 0.1 & 173.2 \\
+Solar rad. (MJ/m$^2$) & 18.4 & 5.5 & 1.4 & 18.3 & 29.6 \\
+Diurnal temp. range ($^\circ$C) & 11.9 & 3.4 & 1.1 & 12.3 & 21.1 \\
+Stagnation index & 0.5 & 0.4 & 0.0 & 0.5 & 2.0 \\
+Fire pixels $\leq$300 km & 417.1 & 1182.5 & 0.0 & 70.0 & 14573.0 \\
+Upwind fire index & 97.8 & 326.6 & 0.0 & 16.0 & 8966.4 \\ \bottomrule\end{tabular}\end{table}
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_no2_seasonal_maps.png}\caption{Mean Sentinel-5P tropospheric NO$_2$ (2019--2025) by season, computed in GEE.}\end{figure}
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_lahore_timeseries.png}\caption{Daily NO$_2$ over Lahore with 30-day rolling mean; grey band = COVID-19 lockdown.}\end{figure}
+NO$_2$ follows a strong annual cycle (Fig. 4, Fig. 5): concentrations rise from October, peak in December--January when shallow boundary layers, fog and calm winds trap emissions, and are lowest in the monsoon (July--August), when rain and convection clean the air and clouds reduce satellite coverage. The winter peak in Lahore regularly exceeds 150 $\mu$mol/m$^2$ on its 30-day mean, and single days exceed 300 $\mu$mol/m$^2$. Annual means rose in 2021--2022 and fell again in 2023--2025, so a model must cope with inter-annual variability rather than a simple trend.
+
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_district_month_heatmap.png}\caption{District $\times$ month mean NO$_2$ ($\mu$mol/m$^2$).}\end{figure}
+\textbf{COVID-19 natural experiment.} During the national lockdown (23 Mar--9 May), Lahore's mean NO$_2$ fell from 74.9 (2019) to 42.0 $\mu$mol/m$^2$ (2020), a 44\% drop, and recovered to 76.2 in 2021. Across districts the decline ranged from 11\% to 44\%, confirming that traffic and industrial emissions dominate the urban signal.
+
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_wind_stagnation.png}\caption{Mean NO$_2$ versus wind speed (left) and versus the number of consecutive stagnant (calm and dry) days (right).}\end{figure}
+Meteorology clearly modulates NO$_2$ (Fig. 6). Mean NO$_2$ falls steadily from 54 $\mu$mol/m$^2$ when the wind is below 1 m/s to 45 $\mu$mol/m$^2$ when it exceeds 4 m/s. The effect of stagnation is cumulative: NO$_2$ averages 43 $\mu$mol/m$^2$ on non-stagnant days but rises almost monotonically to 60 $\mu$mol/m$^2$ after seven or more consecutive calm and dry days, which motivated the stagnation-run feature. Precipitation and relative humidity are negatively correlated with next-day NO$_2$ (Spearman $\rho$ = $-$0.29 and $-$0.27), reflecting wet removal and cloudy, ventilated conditions.
+
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_fires_vs_no2_monthly.png}\caption{Monthly mean fire pixels within 300 km (top) and study-area NO$_2$ (bottom).}\end{figure}
+Fire activity within 300 km peaks in October--November (rice-residue burning) and in May (wheat-residue burning) (Fig. 7). The October--November peak coincides with the rise in NO$_2$, and the upwind fire index is the most correlated fire variable over the full record ($\rho$ = 0.30). However, within the burning season itself the correlation is weak ($\rho$ $\approx$ 0.17--0.18 for both plain and upwind counts), suggesting that much of the apparent fire--NO$_2$ link is seasonal co-occurrence rather than direct transport.
+
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_correlation_matrix.png}\caption{Spearman correlation matrix of key features and the target.}\end{figure}
+\section{Results and Comparative Analysis}
+\subsection{Hyperparameter tuning}
+\begin{table}[!t]\caption{Hyperparameter tuning (TimeSeriesSplit CV on 2019--2023; validation = 2024)}\centering\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{lccccc}\toprule Model & CV RMSE & Val RMSE & CV F1 & Val F1 & Time (s) \\ \midrule Ridge / LogReg & 16.90 & 14.91 & 0.71 & 0.72 & 19 \\
+SVR / SVC & 17.07 & 14.59 & 0.71 & 0.72 & 92 \\
+Random Forest & 16.84 & 14.81 & 0.72 & 0.71 & 372 \\
+XGBoost & 17.02 & 14.81 & 0.72 & 0.72 & 651 \\
+LightGBM & 16.95 & 14.74 & 0.72 & 0.72 & 717 \\
+MLP & 17.40 & 14.74 & 0.70 & 0.72 & 155 \\ \bottomrule\end{tabular}\end{table}
+All models achieved similar cross-validation scores; the higher CV error than validation error arises because the CV folds include the unusually polluted 2021--2022 winters. Strong regularisation was selected for the linear models (Ridge $\alpha$ $\approx$ 157, Logistic C $\approx$ 0.07) and moderate tree depths for the ensembles, indicating that the signal is mostly smooth and that over-fitting is the main risk. Total tuning time was about 35 minutes on a laptop.
+
+\subsection{Next-day NO$_2$ regression}
+\begin{table}[!t]\caption{Regression performance on the 2025 test year}\centering\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{lccccc}\toprule Model & RMSE & MAE & R$^2$ & MAPE \% & Skill \% \\ \midrule XGBoost & 13.27 & 8.73 & 0.726 & 18.1 & 15.5 \\
+Random Forest & 13.32 & 8.74 & 0.724 & 18.2 & 15.1 \\
+LightGBM & 13.37 & 8.79 & 0.722 & 18.2 & 14.8 \\
+MLP & 13.60 & 8.88 & 0.712 & 18.1 & 13.3 \\
+SVR & 13.66 & 8.69 & 0.710 & 17.4 & 12.9 \\
+Ridge & 13.94 & 9.07 & 0.698 & 18.5 & 11.2 \\
+Persistence & 15.69 & 9.99 & 0.617 & 19.9 & 0.0 \\
+Climatology & 16.84 & 11.67 & 0.559 & 25.9 & -7.3 \\ \bottomrule\end{tabular}\end{table}
+Table IV shows that every machine-learning model outperforms both baselines on the unseen 2025 data. XGBoost achieved the lowest RMSE (13.27 $\mu$mol/m$^2$) and the highest R$^2$ (0.726), followed closely by Random Forest (13.32) and LightGBM (13.37): a 15.5\% skill gain over persistence and a 21\% lower RMSE than climatology. The three tree ensembles are nearly tied, and the non-linear models (SVR, MLP) outperform Ridge, showing that interactions between NO$_2$ history and meteorology matter. SVR has the lowest MAE (8.69) and MAPE but a higher RMSE, i.e. it predicts typical days well but under-predicts extreme peaks. Fig. 10 shows that the forecast tracks the Lahore seasonal cycle and most episodes, but systematically underestimates the sharpest one-day spikes, a known limitation of models trained with squared loss on skewed targets.
+
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_model_rmse.png}\caption{Test RMSE of all models (2025).}\end{figure}
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_lahore_forecast_2025.png}\caption{Lahore 2025: observed NO$_2$, XGBoost forecast and persistence.}\end{figure}
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_scatter_pred_obs.png}\caption{Predicted versus observed next-day NO$_2$ for XGBoost and persistence.}\end{figure}
+\subsection{High-NO$_2$ day early warning}
+\begin{table}[!t]\caption{Classification performance on the 2025 test year}\centering\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{lccccc}\toprule Model & Acc. & Prec. & Recall & F1 & AUC \\ \midrule MLP & 0.876 & 0.695 & 0.712 & 0.703 & 0.924 \\
+LightGBM & 0.843 & 0.579 & 0.876 & 0.697 & 0.929 \\
+Random Forest & 0.853 & 0.608 & 0.815 & 0.696 & 0.925 \\
+XGBoost & 0.843 & 0.579 & 0.867 & 0.695 & 0.929 \\
+Logistic Regression & 0.845 & 0.587 & 0.842 & 0.691 & 0.922 \\
+SVC & 0.838 & 0.570 & 0.869 & 0.689 & 0.925 \\
+Persistence & 0.873 & 0.699 & 0.669 & 0.684 & 0.910 \\ \bottomrule\end{tabular}\end{table}
+For high-NO$_2$ days (21\% of 2025 test days), all classifiers achieve ROC-AUC between 0.922 and 0.929, above persistence (0.910). The MLP has the best F1 (0.703) with balanced precision (0.695) and recall (0.712). The class-weighted tree models make a different trade-off: LightGBM detects 87.6\% of high-NO$_2$ days (recall 0.876) at a precision of 0.579, and XGBoost reaches recall 0.867. Persistence, by contrast, misses one third of high days (recall 0.669). For a public-health warning system the higher-recall LightGBM is preferable, because a missed smog day is costlier than a false alarm; the decision threshold can be tuned to move along the ROC curve (Fig. 12).
+
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_roc_confusion.png}\caption{ROC curves of all classifiers and confusion matrix of MLP (2025).}\end{figure}
+\subsection{Seasonal and district analysis}
+\begin{table}[!t]\caption{RMSE by season ($\mu$mol/m$^2$)}\centering\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{lcc}\toprule Model & Smog season (Oct--Jan) & Rest of year \\ \midrule XGBoost & 16.78 & 11.07 \\
+Random Forest & 16.75 & 11.19 \\
+LightGBM & 16.95 & 11.13 \\
+MLP & 17.47 & 11.15 \\
+SVR & 17.65 & 11.12 \\
+Ridge & 17.70 & 11.60 \\
+Persistence & 19.86 & 13.10 \\
+Climatology & 19.89 & 15.06 \\ \bottomrule\end{tabular}\end{table}
+Errors are about 50\% larger in the smog season (Oct--Jan) than in the rest of the year for every model (Table VI), because concentrations and their day-to-day variability are highest then. The ML advantage nevertheless persists in both regimes: in the smog season XGBoost and Random Forest reduce RMSE from 19.86 (persistence) to about 16.8 $\mu$mol/m$^2$.
+
+\begin{table}[!t]\caption{Per-district errors of XGBoost ($\mu$mol/m$^2$)}\centering\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{lcccc}\toprule District & Mean NO$_2$ & RMSE XGBoost & RMSE Persist. & nRMSE \% \\ \midrule Lahore & 84.0 & 25.82 & 31.56 & 30.7 \\
+Sheikhupura & 53.5 & 11.67 & 13.53 & 21.8 \\
+Kasur & 51.5 & 11.51 & 11.98 & 22.3 \\
+Faisalabad & 48.0 & 9.81 & 11.45 & 20.4 \\
+Gujranwala & 47.4 & 11.78 & 13.70 & 24.9 \\
+Okara & 43.3 & 9.48 & 11.11 & 21.9 \\
+Sialkot & 40.8 & 9.02 & 10.73 & 22.1 \\
+Narowal & 37.1 & 8.52 & 10.05 & 23.0 \\ \bottomrule\end{tabular}\end{table}
+Absolute errors scale with pollution level (Table VII): Lahore, the most polluted district, has the highest RMSE (25.8 $\mu$mol/m$^2$), but XGBoost still improves on persistence there by 18\%. Relative to the mean (nRMSE), errors are 20--25\% in all districts except Lahore (31\%), whose dense and variable urban emissions make it the hardest to forecast.
+
+\subsection{Statistical significance}
+\begin{table}[!t]\caption{Diebold--Mariano tests (daily MSE, 2025)}\centering\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{lccc}\toprule Comparison & DM stat. & p-value & Sig. \\ \midrule XGBoost vs Persistence & -4.47 & $<$0.001 & Yes \\
+XGBoost vs Climatology & -6.33 & $<$0.001 & Yes \\
+XGBoost vs Ridge & -2.52 & 0.012 & Yes \\
+XGBoost vs SVR & -1.56 & 0.119 & No \\
+XGBoost vs Random Forest & -1.07 & 0.287 & No \\
+XGBoost vs LightGBM & -0.98 & 0.326 & No \\
+XGBoost vs MLP & -1.75 & 0.082 & No \\ \bottomrule\end{tabular}\end{table}
+The Diebold--Mariano tests (Table VIII) confirm that XGBoost is significantly more accurate than persistence (p $<$ 0.001), climatology (p $<$ 0.001) and Ridge (p = 0.012). Differences with the other non-linear models (Random Forest, LightGBM, SVR, MLP) are not significant (p $>$ 0.08). The practical conclusion is therefore that non-linear ML significantly beats simple baselines and linear models, while the choice among tree ensembles, kernels and neural networks matters little.
+
+\subsection{Ablation study of the proposed features}
+\begin{table}[!t]\caption{Ablation study (mean $\pm$ s.d. over 5 seeds, 2025 test)}\centering\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{lcccc}\toprule Configuration & RMSE & RMSE smog & F1 & Recall \\ \midrule Base (NO2 history + meteorology + calendar) & 13.33$\pm$0.02 & 16.75 & 0.694$\pm$0.010 & 0.676 \\
++ Stagnation & 13.28$\pm$0.04 & 16.62 & 0.690$\pm$0.012 & 0.685 \\
++ Fire (upwind index) & 13.36$\pm$0.06 & 16.82 & 0.698$\pm$0.005 & 0.684 \\
++ Spatial lag & 13.32$\pm$0.03 & 16.89 & 0.701$\pm$0.006 & 0.703 \\
+All features $-$ Fire & 13.24$\pm$0.06 & 16.72 & 0.705$\pm$0.003 & 0.697 \\
+All features $-$ Stagnation & 13.38$\pm$0.04 & 17.02 & 0.711$\pm$0.006 & 0.697 \\
+All features $-$ Spatial lag & 13.36$\pm$0.06 & 16.82 & 0.698$\pm$0.005 & 0.684 \\ \bottomrule\end{tabular}\end{table}
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_ablation.png}\caption{Ablation: effect of adding each proposed feature group.}\end{figure}
+The ablation (Table IX, Fig. 13; five seeds each) gives a nuanced picture. (i) \textbf{Stagnation features} are the most useful novel group for regression: adding them lowers RMSE from 13.33 to 13.28 and smog-season RMSE from 16.75 to 16.62, and removing them from the full model raises smog-season RMSE to 17.02, the largest degradation of any group. (ii) The \textbf{spatial lag} improves the warning task, raising MLP recall from 0.676 (base) to 0.703 and giving the best F1 among the cumulative configurations (0.701). (iii) The \textbf{fire features do not improve next-day NO$_2$ forecasts}: removing them gives the lowest RMSE (13.24). We consider this a meaningful negative result. NO$_2$ has a lifetime of only hours, so NO$_2$ from fires 100--300 km away largely reacts before reaching Lahore, whereas fire smoke mainly affects longer-lived PM2.5 and CO. All differences are small ($<$ 1\%) compared with the gain over baselines, confirming that most predictive skill comes from NO$_2$ history and core meteorology.
+
+\subsection{Model explainability (SHAP)}
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_shap_summary.png}\caption{SHAP summary of the tree model on the 2025 test set: each dot is a district-day; colour = feature value, position = effect on the forecast.}\end{figure}
+SHAP values (Fig. 14) show that NO$_2$ history (yesterday's value, 7-day mean, climatology) accounts for 69\% of total attribution, meteorology for 19\%, the spatial lag for 5\%, fires for 2.3\%, stagnation for 1.8\% and calendar/district for 3\%. High recent NO$_2$ pushes forecasts up, as expected, and a large 7-day variability (no2\_std7) also raises them, signalling an ongoing episode. Precipitation is the most important weather variable: rain on day t lowers tomorrow's NO$_2$ through wet removal and ventilation. Wind direction ranks next: westerly flow (low sin of wind direction) raises forecasts, while easterly flow lowers them. Low solar radiation, typical of cloudy and rainy days, also lowers the forecast, whereas strong winds lower it and a high stagnation index raises it. These directions agree with atmospheric physics and with the EDA, which increases trust in the model.
+
+\subsection{Real-world application: SmogWatch early-warning maps}
+\begin{figure}[!t]\centering\includegraphics[width=\columnwidth]{fig_forecast_map_peak_day.png}\caption{Forecast for the most polluted test day (2025-01-04): observed NO$_2$, XGBoost forecast issued one day earlier, and probability of a high-NO$_2$ day.}\end{figure}
+Fig. 15 shows the system as it would run operationally for the most polluted fully observed day of 2025 (4 January). Five districts exceeded the high-NO$_2$ threshold (Lahore 182, Faisalabad 109, Kasur 104, Sheikhupura 97 and Okara 67 $\mu$mol/m$^2$). The forecast issued one day earlier correctly ranked Lahore as the worst district (forecast 210) and placed Sheikhupura and Kasur next (103 and 107). It under-estimated Faisalabad (74 vs 109). The warning model gave all five high districts a probability of at least 66\%, with a single false alarm (Gujranwala, 80\%, observed 56), and correctly gave low probabilities to Narowal (5\%) and Sialkot (32\%). The same maps and a per-district risk table are produced interactively by the Streamlit dashboard (app.py) for any day of the test year.
+
+\section{Discussion}
+\textbf{What works.} Freely available GEE data and standard ML provide a statistically significant improvement over persistence and climatology for next-day district NO$_2$, and high-NO$_2$ days can be detected with ROC-AUC $\approx$ 0.93. The whole pipeline, from extraction to forecast, runs on a laptop in under an hour, which makes it suitable for agencies such as the Punjab Environmental Protection Department.
+
+\textbf{Why the gains are moderate.} NO$_2$ is strongly autocorrelated, so persistence is already a strong baseline (R$^2$ = 0.62); the remaining day-to-day changes depend on emissions and boundary-layer dynamics that daily-mean reanalysis captures only partly. ERA5-Land lacks boundary-layer height, and the TROPOMI overpass (~13:30 local time) does not capture the night-time inversions in which winter smog builds up.
+
+\textbf{Fires and NO$_2$.} The weak contribution of fires is a physically meaningful finding: crop burning should be targeted with PM2.5/CO or aerosol optical depth rather than NO$_2$, while NO$_2$ control should focus on local traffic, industrial and brick-kiln sources, as the 44\% lockdown drop in Lahore demonstrates.
+
+\textbf{Limitations.} (1) The target is a satellite column, not surface concentration; (2) about 19\% of days lack valid observations, mostly in foggy winter weeks when warnings matter most; (3) we use observed rather than forecast meteorology for day t, so operational skill could be slightly lower; (4) GAUL 2015 boundaries pre-date recent district changes.
+
+\section{Conclusion and Future Work}
+This paper presented SmogWatch, a reproducible Google Earth Engine and machine-learning framework for next-day NO$_2$ forecasting and early warning over Lahore and seven surrounding districts. Using 2019--2025 Sentinel-5P, ERA5-Land, FIRMS and GAUL data, six tuned ML models all outperformed persistence and climatology on an unseen year; XGBoost achieved RMSE 13.27 $\mu$mol/m$^2$ (R$^2$ 0.73, +15.5\% skill, p $<$ 0.001), and the warning models detected up to 88\% of high-NO$_2$ days. Ablation and SHAP showed that NO$_2$ history, rainfall and wind direction dominate, that stagnation and spatial-lag features help in the smog season and for warnings, and that distant fires matter little for NO$_2$.
+
+Future work will (1) add ERA5 boundary-layer height and numerical weather forecasts for day t+1, (2) forecast surface NO$_2$ and PM2.5 using ground stations as labels, (3) use sequence models (LSTM/Transformer) and multi-day horizons, (4) gap-fill cloudy days with spatio-temporal interpolation or additional sensors, and (5) deploy the dashboard as a public Earth Engine App.
+
+\textbf{Code and data availability.} All notebooks, source code, the extracted dataset (CSV) and the trained models are provided with this paper; every dataset is openly available in the Google Earth Engine catalog.
+
+\begin{thebibliography}{99}
+\bibitem{ref1} World Health Organization, \textit{WHO Global Air Quality Guidelines: Particulate Matter (PM2.5 and PM10), Ozone, Nitrogen Dioxide, Sulfur Dioxide and Carbon Monoxide}. Geneva, Switzerland: WHO, 2021.
+\bibitem{ref2} J. P. Veefkind \textit{et al.}, ``TROPOMI on the ESA Sentinel-5 Precursor: A GMES mission for global observations of the atmospheric composition for climate, air quality and ozone layer applications,'' \textit{Remote Sens. Environ.}, vol. 120, pp. 70--83, 2012.
+\bibitem{ref3} N. Gorelick, M. Hancher, M. Dixon, S. Ilyushchenko, D. Thau, and R. Moore, ``Google Earth Engine: Planetary-scale geospatial analysis for everyone,'' \textit{Remote Sens. Environ.}, vol. 202, pp. 18--27, 2017.
+\bibitem{ref4} K. P. Vadrevu \textit{et al.}, ``Trends in vegetation fires in South and Southeast Asian countries,'' \textit{Sci. Rep.}, vol. 9, Art. no. 7422, 2019.
+\bibitem{ref5} F. Liu \textit{et al.}, ``Abrupt decline in tropospheric nitrogen dioxide over China after the outbreak of COVID-19,'' \textit{Sci. Adv.}, vol. 6, no. 28, Art. no. eabc2992, 2020.
+\bibitem{ref6} K. L. Chan, E. Khorsandi, S. Liu, F. Baier, and P. Valks, ``Estimation of surface NO$_2$ concentrations over Germany from TROPOMI satellite observations using a machine learning method,'' \textit{Remote Sens.}, vol. 13, no. 5, Art. no. 969, 2021.
+\bibitem{ref7} L. Breiman, ``Random forests,'' \textit{Mach. Learn.}, vol. 45, no. 1, pp. 5--32, 2001.
+\bibitem{ref8} T. Chen and C. Guestrin, ``XGBoost: A scalable tree boosting system,'' in \textit{Proc. 22nd ACM SIGKDD Int. Conf. Knowl. Discov. Data Min.}, 2016, pp. 785--794.
+\bibitem{ref9} G. Ke \textit{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \textit{Adv. Neural Inf. Process. Syst.}, vol. 30, 2017, pp. 3146--3154.
+\bibitem{ref10} S. M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model predictions,'' in \textit{Adv. Neural Inf. Process. Syst.}, vol. 30, 2017, pp. 4765--4774.
+\bibitem{ref11} J. Mu\~{n}oz-Sabater \textit{et al.}, ``ERA5-Land: A state-of-the-art global reanalysis dataset for land applications,'' \textit{Earth Syst. Sci. Data}, vol. 13, no. 9, pp. 4349--4383, 2021.
+\bibitem{ref12} L. Giglio, W. Schroeder, and C. O. Justice, ``The collection 6 MODIS active fire detection algorithm and fire products,'' \textit{Remote Sens. Environ.}, vol. 178, pp. 31--41, 2016.
+\bibitem{ref13} Food and Agriculture Organization of the United Nations, ``Global Administrative Unit Layers (GAUL) 2015,'' FAO, Rome, Italy, 2015. [Online]. Available: https://developers.google.com/earth-engine/datasets/catalog/FAO\_GAUL\_2015\_level2
+\bibitem{ref14} J. X. L. Wang and J. K. Angell, ``Air stagnation climatology for the United States (1948--1998),'' NOAA Air Resources Laboratory, Silver Spring, MD, USA, ATLAS No. 1, 1999.
+\bibitem{ref15} F. Pedregosa \textit{et al.}, ``Scikit-learn: Machine learning in Python,'' \textit{J. Mach. Learn. Res.}, vol. 12, pp. 2825--2830, 2011.
+\bibitem{ref16} F. X. Diebold and R. S. Mariano, ``Comparing predictive accuracy,'' \textit{J. Bus. Econ. Statist.}, vol. 13, no. 3, pp. 253--263, 1995.
+\bibitem{ref17} D. Harvey, S. Leybourne, and P. Newbold, ``Testing the equality of prediction mean squared errors,'' \textit{Int. J. Forecast.}, vol. 13, no. 2, pp. 281--291, 1997.
+\end{thebibliography}
+\end{document}

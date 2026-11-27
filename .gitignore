@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Local / machine-specific
+.env
+*.corrupt
+
+# Live dashboard download cache (re-created automatically)
+data/raw/live_cache/
+
+# LaTeX build leftovers
+*.aux
+*.log
+*.out
+*.synctex.gz
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

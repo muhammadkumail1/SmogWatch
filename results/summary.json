@@ -1,0 +1,36 @@
+{
+  "best_regression_model": "XGBoost",
+  "best_regression": {
+    "RMSE": 13.265,
+    "MAE": 8.735,
+    "R²": 0.726,
+    "MAPE (%)": 18.067,
+    "Skill vs persistence (%)": 15.477
+  },
+  "persistence": {
+    "RMSE": 15.694,
+    "MAE": 9.992,
+    "R²": 0.617,
+    "MAPE (%)": 19.881,
+    "Skill vs persistence (%)": 0.0
+  },
+  "best_classifier": "MLP",
+  "best_classification": {
+    "Accuracy": 0.876,
+    "Precision": 0.695,
+    "Recall": 0.712,
+    "F1": 0.703,
+    "ROC-AUC": 0.924
+  },
+  "high_threshold": 62.65,
+  "peak_test_day": "2025-01-04",
+  "shap_group_share_%": {
+    "NO₂ history": 68.5999984741211,
+    "Meteorology": 19.200000762939453,
+    "Spatial lag": 5.199999809265137,
+    "Fire": 2.299999952316284,
+    "Stagnation": 1.7999999523162842,
+    "District": 1.5,
+    "Calendar": 1.399999976158142
+  }
+}

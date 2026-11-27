@@ -1,0 +1,9 @@
+,Smog season (Oct–Jan),Rest of year
+XGBoost,16.78,11.07
+Random Forest,16.75,11.19
+LightGBM,16.95,11.13
+MLP,17.47,11.15
+SVR,17.65,11.12
+Ridge,17.7,11.6
+Persistence,19.86,13.1
+Climatology,19.89,15.06

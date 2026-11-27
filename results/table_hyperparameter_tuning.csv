@@ -1,0 +1,13 @@
+model,task,cv_score,val_score,seconds,best_params
+Ridge,reg,16.90335661804448,14.91201730310217,16.9,"{""alpha"": 157.4189}"
+SVR,reg,17.07212459612168,14.58851863275521,61.8,"{""C"": 115.36162, ""epsilon"": 1.5617, ""gamma"": 0.00035}"
+Random Forest,reg,16.842408376537957,14.809572699922615,206.5,"{""max_depth"": 10, ""max_features"": 0.5, ""min_samples_leaf"": 6, ""n_estimators"": 585}"
+XGBoost,reg,17.015148657855,14.8142153206907,382.1,"{""colsample_bytree"": 0.93037, ""learning_rate"": 0.01021, ""max_depth"": 5, ""min_child_weight"": 9, ""n_estimators"": 517, ""reg_lambda"": 0.27811, ""subsample"": 0.64795}"
+LightGBM,reg,16.95345205616573,14.742323829548283,173.9,"{""colsample_bytree"": 0.88612, ""learning_rate"": 0.01814, ""min_child_samples"": 33, ""n_estimators"": 262, ""num_leaves"": 25, ""reg_lambda"": 0.24985, ""subsample"": 0.88454, ""subsample_freq"": 1}"
+MLP,reg,17.397074063518712,14.740100050108289,115.6,"{""alpha"": 0.05678, ""hidden_layer_sizes"": [128], ""learning_rate_init"": 0.00023}"
+Logistic Regression,clf,0.712169040428683,0.7197400487408611,2.3,"{""C"": 0.07459}"
+SVC,clf,0.7109760903895408,0.717948717948718,30.1,"{""C"": 31.42881, ""gamma"": 0.00043}"
+Random Forest,clf,0.7246783229236693,0.7099494097807757,165.1,"{""max_depth"": 16, ""max_features"": 0.3, ""min_samples_leaf"": 3, ""n_estimators"": 506}"
+XGBoost,clf,0.7157609879167358,0.7181153533712429,268.8,"{""colsample_bytree"": 0.59936, ""learning_rate"": 0.01017, ""max_depth"": 5, ""min_child_weight"": 3, ""n_estimators"": 792, ""subsample"": 0.88454}"
+LightGBM,clf,0.7175902179716009,0.7155664221678891,543.4,"{""colsample_bytree"": 0.72292, ""learning_rate"": 0.01349, ""min_child_samples"": 20, ""n_estimators"": 287, ""num_leaves"": 38, ""subsample"": 0.86036, ""subsample_freq"": 1}"
+MLP,clf,0.6968355861631441,0.7211538461538461,39.0,"{""alpha"": 4e-05, ""hidden_layer_sizes"": [64, 32], ""learning_rate_init"": 0.00083}"

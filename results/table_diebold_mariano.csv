@@ -1,0 +1,8 @@
+Comparison,DM statistic,p-value,Significant (p<0.05)
+XGBoost vs Persistence,-4.4744,0.0,Yes
+XGBoost vs Climatology,-6.333,0.0,Yes
+XGBoost vs Ridge,-2.5197,0.0122,Yes
+XGBoost vs SVR,-1.5622,0.1192,No
+XGBoost vs Random Forest,-1.0671,0.2867,No
+XGBoost vs LightGBM,-0.9829,0.3264,No
+XGBoost vs MLP,-1.745,0.0819,No

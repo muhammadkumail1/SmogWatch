@@ -1,0 +1,17 @@
+earthengine-api>=1.0
+pandas>=2.0
+numpy>=1.26
+scipy>=1.11
+scikit-learn>=1.4
+xgboost>=2.0
+lightgbm>=4.0
+shap>=0.44
+matplotlib>=3.8
+geopandas>=0.14
+streamlit>=1.30
+joblib
+jupyter
+nbformat
+nbconvert
+reportlab
+python-pptx
